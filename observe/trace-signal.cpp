@@ -266,17 +266,17 @@ int main(int argc, char *args[])
 		goto cleanup; // Exit if loading failed
 	}
 
-	if (0 != trace_signal_bpf::attach(obj))
-	{
-		goto cleanup; // Attach BPF program
-	}
-
 	// Get file descriptor for filter map and update it with the rule
 	filter_fd = bpf_get_map_fd(obj->obj, "filter", goto cleanup);
 	if (0 != bpf_map_update_elem(filter_fd, &key, &rule, BPF_ANY))
 	{
 		printf("Error: bpf_map_update_elem");
 		goto cleanup; // Handle error
+	}
+
+	if (0 != trace_signal_bpf::attach(obj))
+	{
+		goto cleanup; // Attach BPF program
 	}
 
 	// Create a ring buffer for logs
@@ -294,7 +294,7 @@ int main(int argc, char *args[])
 		goto cleanup;
 	}
 
-	while ((rd_sz = read(iter_fd, buf, sizeof(buf))) > 0)
+	while ((rd_sz = read(iter_fd, buf, 4096)) > 0)
 	{
 	}
 
@@ -320,8 +320,11 @@ cleanup:
 	{
 		ring_buffer__free(rb); // Free ring buffer if allocated
 	}
-	trace_signal_bpf::detach(obj);	// Detach BPF program
-	trace_signal_bpf::destroy(obj); // Clean up BPF program
+	if(obj)
+	{
+		trace_signal_bpf::detach(obj);	// Detach BPF program
+		trace_signal_bpf::destroy(obj); // Clean up BPF program
+	}
 	free(buf);						// Free allocated buffer
 	return 0;						// Exit successfully
 }
