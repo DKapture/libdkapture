@@ -47,7 +47,7 @@
 struct Rule
 {
 	pid_t pid;
-	dev_t dev;
+	uint32_t dev;
 	char comm[TASK_COMM_LEN];
 	u64 min_ns;
 	u32 duration;
