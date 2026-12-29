@@ -495,8 +495,6 @@ repeat:
 	close(iter_fd);
 	iter_fd = -1;
 
-	follow_trace_pipe();
-
 err_out:
 	if (iter_link)
 	{
