@@ -735,24 +735,15 @@ shape_add_class(const string &dev, uint32_t classid, const string &rate)
 {
 	string classid_text = shape_classid_text(classid);
 	string parent = to_string(classid >> 16) + ":";
-	string tc_rate = trim(rate);
-	string tc_rate_unit;
-	char *end = nullptr;
+	uint64_t rate_bps = 0;
 
-	strtod(tc_rate.c_str(), &end);
-	tc_rate_unit = trim(end ? end : "");
-	transform(
-		tc_rate_unit.begin(),
-		tc_rate_unit.end(),
-		tc_rate_unit.begin(),
-		[](unsigned char c) { return (char)tolower(c); }
-	);
-	/* tc htb 不接受 10mbit/s 这种 /s 后缀，这里转换成 tc 支持的 10mbit。 */
-	if (tc_rate_unit == "kbit/s" || tc_rate_unit == "mbit/s" ||
-		tc_rate_unit == "gbit/s")
+	if (!parse_size(rate, &rate_bps) || rate_bps > UINT64_MAX / 8)
 	{
-		tc_rate.erase(tc_rate.size() - 2);
+		fprintf(stderr, "invalid rate: %s\n", rate.c_str());
+		return false;
 	}
+	/* --rate 按 B/s 解析，tc htb 的 bit 单位需要乘以 8。 */
+	string tc_rate = to_string(rate_bps * 8) + "bit";
 
 	/* 每条规则对应一个 HTB class，BPF 只把 skb 分到这个 class。 */
 	return run_cmd(
