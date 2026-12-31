@@ -706,6 +706,19 @@ static int handle_event(void *ctx, void *data, size_t data_sz)
 
 	// 应用新的过滤逻辑
 
+	// 进程名过滤
+	if (rule.target_comm[0] &&
+		strncmp(e->comm, rule.target_comm, sizeof(rule.target_comm)) != 0)
+	{
+		return 0;
+	}
+
+	// 二层协议过滤（如 0x0800 表示 IPv4）
+	if (rule.target_protocol && e->protocol != rule.target_protocol)
+	{
+		return 0;
+	}
+
 	// L4协议过滤
 	if (rule.l4_protocol_filter != 0)
 	{
