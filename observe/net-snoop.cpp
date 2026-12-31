@@ -130,6 +130,9 @@ static struct ring_buffer *rb = NULL;
 static int filter_fd;
 static int interval = 1;
 static std::atomic<bool> exit_flag(false);
+static uint64_t stat_tcp = 0, stat_udp = 0, stat_icmp = 0;
+static uint64_t stat_http = 0, stat_dns = 0, stat_ssh = 0;
+static time_t last_stat_time = 0;
 
 static struct option lopts[] = {
 	{"pid",			 required_argument, 0, 'p'},
@@ -262,6 +265,11 @@ void parse_args(int argc, char **argv)
 			break;
 		case 'i':
 			interval = atoi(optarg);
+			if (interval <= 0)
+			{
+				fprintf(stderr, "Invalid interval: %s. Must be > 0.\n", optarg);
+				exit(-1);
+			}
 			break;
 		case 'f':
 			if (strcmp(optarg, "tcp") == 0)
@@ -673,6 +681,29 @@ static const char *app_protocol_name(app_protocol proto)
 	}
 }
 
+static void print_protocol_stats(void)
+{
+	struct timespec ct;
+	struct tm *tm;
+	char time_buf[64];
+
+	clock_gettime(CLOCK_REALTIME, &ct);
+	tm = localtime(&ct.tv_sec);
+	strftime(time_buf, sizeof(time_buf), "%H:%M:%S", tm);
+
+	printf(
+		"%-8s [STATS]          -      -      STATS      -        -      "
+		"TCP:%llupkts UDP:%llupkts ICMP:%llupkts HTTP:%llupkts DNS:%llupkts SSH:%llupkts\n",
+		time_buf,
+		(unsigned long long)stat_tcp,
+		(unsigned long long)stat_udp,
+		(unsigned long long)stat_icmp,
+		(unsigned long long)stat_http,
+		(unsigned long long)stat_dns,
+		(unsigned long long)stat_ssh
+	);
+}
+
 static int handle_event(void *ctx, void *data, size_t data_sz)
 {
 	// 数据验证
@@ -705,6 +736,19 @@ static int handle_event(void *ctx, void *data, size_t data_sz)
 	}
 
 	// 应用新的过滤逻辑
+
+	// 进程名过滤
+	if (rule.target_comm[0] &&
+		strncmp(e->comm, rule.target_comm, sizeof(rule.target_comm)) != 0)
+	{
+		return 0;
+	}
+
+	// 二层协议过滤（如 0x0800 表示 IPv4）
+	if (rule.target_protocol && e->protocol != rule.target_protocol)
+	{
+		return 0;
+	}
 
 	// L4协议过滤
 	if (rule.l4_protocol_filter != 0)
@@ -739,6 +783,25 @@ static int handle_event(void *ctx, void *data, size_t data_sz)
 		{
 			return 0; // 过滤不匹配IP的包
 		}
+	}
+
+	// 协议统计：只统计发送开始/接收事件，避免同一数据包重复计数
+	if (rule.show_stats && (e->event_type == 1 || e->event_type == 3))
+	{
+		if (e->ip_protocol == IPPROTO_TCP)
+			stat_tcp++;
+		else if (e->ip_protocol == IPPROTO_UDP)
+			stat_udp++;
+		else if (e->ip_protocol == IPPROTO_ICMP)
+			stat_icmp++;
+
+		app_protocol app_proto = identify_application_protocol(e);
+		if (app_proto == APP_HTTP)
+			stat_http++;
+		else if (app_proto == APP_DNS)
+			stat_dns++;
+		else if (app_proto == APP_SSH)
+			stat_ssh++;
 	}
 
 	struct timespec ct;
@@ -880,6 +943,7 @@ int main(int argc, char *args[])
 	print_header();
 
 	// 主事件循环
+	last_stat_time = time(NULL);
 	while (!exit_flag)
 	{
 		err = ring_buffer__poll(rb, 100);
@@ -892,6 +956,15 @@ int main(int argc, char *args[])
 		{
 			printf("Error polling ring buffer: %d\n", err);
 			break;
+		}
+		if (rule.show_stats)
+		{
+			time_t now = time(NULL);
+			if (now - last_stat_time >= interval)
+			{
+				print_protocol_stats();
+				last_stat_time = now;
+			}
 		}
 	}
 
