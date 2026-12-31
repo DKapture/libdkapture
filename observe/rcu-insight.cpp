@@ -294,14 +294,6 @@ int main(int argc, char **argv)
 		goto cleanup;
 	}
 
-	// 挂载BPF程序
-	err = rcu_insight_bpf__attach(skel);
-	if (err)
-	{
-		fprintf(stderr, "Failed to attach BPF program: %d\n", err);
-		goto cleanup;
-	}
-
 	// 设置过滤规则
 	filter.enabled =
 		(env.pid || env.cpu != -1 || env.utilization_only || env.stall_only);
@@ -318,6 +310,14 @@ int main(int argc, char **argv)
 	if (err)
 	{
 		fprintf(stderr, "Failed to update filter map: %d\n", err);
+		goto cleanup;
+	}
+
+	// 挂载BPF程序
+	err = rcu_insight_bpf__attach(skel);
+	if (err)
+	{
+		fprintf(stderr, "Failed to attach BPF program: %d\n", err);
 		goto cleanup;
 	}
 
